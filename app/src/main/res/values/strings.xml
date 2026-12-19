@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Kazan Keymapper</string>
+    <string name="service_description">Kazan Keymapper принимает нажатия подключённой клавиатуры и мыши и превращает их в касания экрана по вашей раскладке. Сервис не читает содержимое экрана и не передаёт данные в сеть.</string>
+</resources>
