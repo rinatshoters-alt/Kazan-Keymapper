@@ -107,7 +107,8 @@ fun SwitchRow(title: String, subtitle: String? = null, checked: Boolean, onCheck
 fun LabeledSlider(
     label: String,
     value: Float,
-    range: ClosedFloatingPointRange<Float>,
+    min: Float,
+    max: Float,
     valueText: String,
     onChange: (Float) -> Unit
 ) {
@@ -117,9 +118,9 @@ fun LabeledSlider(
             Text(valueText, color = K.Muted, fontSize = 13.sp)
         }
         Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
+            value = value.coerceIn(min, max),
             onValueChange = onChange,
-            valueRange = range,
+            valueRange = min..max,
             colors = SliderDefaults.colors(thumbColor = K.Accent, activeTrackColor = K.Accent, inactiveTrackColor = K.AccentDim)
         )
     }
@@ -127,11 +128,10 @@ fun LabeledSlider(
 
 /** Кнопка назначения: показывает текущую привязку, по нажатию ждёт клавишу/кнопку мыши. */
 @Composable
-fun BindingButton(binding: String, onAssigned: (String) -> Unit, modifier: Modifier = Modifier) {
+fun BindingButton(binding: String, onAssigned: (String) -> Unit) {
     OutlinedButton(
         onClick = { CaptureBus.arm(onAssigned) },
-        border = BorderStroke(1.dp, if (binding.isEmpty()) K.Warn else K.Accent),
-        modifier = modifier
+        border = BorderStroke(1.dp, if (binding.isEmpty()) K.Warn else K.Accent)
     ) {
         Text(Keys.pretty(binding), color = if (binding.isEmpty()) K.Warn else K.Text)
     }
@@ -155,7 +155,7 @@ fun rememberInputDevices(): List<String> {
 }
 
 private fun scanDevices(): List<String> =
-    InputDevice.getDeviceIds().mapNotNull { InputDevice.getDevice(it) }
+    InputDevice.getDeviceIds().toList().mapNotNull { id -> InputDevice.getDevice(id) }
         .filter { d ->
             !d.isVirtual && (
                 d.supportsSource(InputDevice.SOURCE_MOUSE) ||
