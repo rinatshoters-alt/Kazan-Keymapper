@@ -28,7 +28,7 @@ class GestureEngine(
     private val service: AccessibilityService,
     private val scope: CoroutineScope,
     private val screenSize: () -> Pair<Int, Int>?
-) {
+) : TouchBackend {
     private enum class Kind { POINT, STICK, LOOK }
 
     private class Touch(val id: String, val kind: Kind, x: Float, y: Float) {
@@ -60,14 +60,14 @@ class GestureEngine(
     }
 
     /** Отпустить все пальцы (смена профиля, выход из игры). */
-    fun releaseAll() {
+    override fun releaseAll() {
         for (t in touches.values) t.wantDown = false
         signal.trySend(Unit)
     }
 
     // ---------- API для нажатий ----------
 
-    fun down(id: String, x: Float, y: Float) {
+    override fun down(id: String, x: Float, y: Float) {
         val old = touches[id]
         if (old != null && !old.ending && old.kind == Kind.POINT) {
             old.wantDown = true
@@ -78,13 +78,13 @@ class GestureEngine(
         signal.trySend(Unit)
     }
 
-    fun up(id: String) {
+    override fun up(id: String) {
         val t = touches[id] ?: return
         t.wantDown = false
         signal.trySend(Unit)
     }
 
-    fun tap(id: String, x: Float, y: Float, holdMs: Long = 60) {
+    override fun tap(id: String, x: Float, y: Float, holdMs: Long) {
         down(id, x, y)
         touches[id]?.let {
             it.wantDown = false
@@ -94,7 +94,7 @@ class GestureEngine(
     }
 
     /** dirX/dirY в -1..0..1, радиус в пикселях. (0,0) — отпустить стик. */
-    fun stick(id: String, cx: Float, cy: Float, radiusPx: Float, dirX: Int, dirY: Int) {
+    override fun stick(id: String, cx: Float, cy: Float, radiusPx: Float, dirX: Int, dirY: Int) {
         if (dirX == 0 && dirY == 0) {
             up(id)
             return
@@ -112,7 +112,7 @@ class GestureEngine(
     }
 
     /** Сдвиг камеры: dx, dy в пикселях экрана. */
-    fun look(id: String, ax: Float, ay: Float, radiusPx: Float, dx: Float, dy: Float) {
+    override fun look(id: String, ax: Float, ay: Float, radiusPx: Float, dx: Float, dy: Float) {
         var t = touches[id]
         if (t == null || t.ending || t.kind != Kind.LOOK) {
             t = Touch(id, Kind.LOOK, ax, ay)

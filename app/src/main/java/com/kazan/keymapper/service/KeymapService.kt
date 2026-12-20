@@ -14,6 +14,9 @@ import com.kazan.keymapper.data.Macro
 import com.kazan.keymapper.data.MacroStepType
 import com.kazan.keymapper.data.Profile
 import com.kazan.keymapper.input.Keys
+import com.kazan.keymapper.root.LinuxKeys
+import com.kazan.keymapper.root.RootBackend
+import com.kazan.keymapper.root.RootEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,7 +37,16 @@ import kotlinx.coroutines.launch
 class KeymapService : AccessibilityService(), MouseOverlay.Listener {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private lateinit var engine: GestureEngine
+    private lateinit var gestureEngine: GestureEngine
+    private var rootEngine: RootEngine? = null
+    private var rootBackend: RootBackend? = null
+    private var rootActive = false
+    private var rootStarting = false
+    private var rootGen = 0
+
+    /** Текущий «движок пальцев»: root (uinput) или жесты специальных возможностей. */
+    private val engine: TouchBackend
+        get() = if (rootActive) (rootBackend ?: gestureEngine) else gestureEngine
     private lateinit var overlay: MouseOverlay
     private val store get() = KazanApp.instance.store
 
@@ -48,8 +60,8 @@ class KeymapService : AccessibilityService(), MouseOverlay.Listener {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        engine = GestureEngine(this, scope) { screen() }
-        engine.start()
+        gestureEngine = GestureEngine(this, scope) { screen() }
+        gestureEngine.start()
         overlay = MouseOverlay(this, this)
         Runtime.serviceConnected.value = true
         Runtime.status.value = "Сервис запущен"
@@ -91,7 +103,11 @@ class KeymapService : AccessibilityService(), MouseOverlay.Listener {
     private fun shutdown() {
         releaseEverything()
         if (this::overlay.isInitialized) overlay.hide()
-        if (this::engine.isInitialized) engine.stop()
+        rootActive = false
+        rootEngine?.stop()
+        rootEngine = null
+        rootBackend = null
+        if (this::gestureEngine.isInitialized) gestureEngine.stop()
         scope.cancel()
         Runtime.serviceConnected.value = false
         Runtime.mappingLive.value = false
@@ -118,6 +134,7 @@ class KeymapService : AccessibilityService(), MouseOverlay.Listener {
             (p.packageName == null || p.packageName == foreground)
 
         if (!shouldLive || profile?.id != p.id) releaseEverything()
+        manageRoot(d.rootMode)
 
         profile = p
         live = shouldLive
@@ -126,7 +143,10 @@ class KeymapService : AccessibilityService(), MouseOverlay.Listener {
             p.macros.filter { it.enabled }.forEach { add(it.trigger) }
         }
 
-        val needOverlay = shouldLive && p.mouse.enabled && (
+        // В root-режиме клавиатуру и мышь забирает помощник, окно-перехватчик не нужно.
+        rootEngine?.setGrab(shouldLive && rootActive)
+
+        val needOverlay = shouldLive && !rootActive && p.mouse.enabled && (
             p.controls.any { it.type == ControlType.CAMERA } ||
                 boundKeys.any { Keys.isMouse(it) }
             )
@@ -137,7 +157,7 @@ class KeymapService : AccessibilityService(), MouseOverlay.Listener {
         Runtime.status.value = when {
             !d.mappingEnabled -> "Маппинг выключен (F8 — включить)"
             shouldLive && screen() == null -> "Поверните телефон в ландшафт"
-            shouldLive -> "Активен профиль «${p.name}»"
+            shouldLive -> "Активен профиль «${p.name}»" + if (rootActive) " · root" else ""
             else -> "Ожидание: профиль «${p.name}»"
         }
     }
@@ -147,20 +167,112 @@ class KeymapService : AccessibilityService(), MouseOverlay.Listener {
         stickDirs.clear()
         macroJobs.values.forEach { it.cancel() }
         macroJobs.clear()
-        if (this::engine.isInitialized) engine.releaseAll()
+        if (this::gestureEngine.isInitialized) gestureEngine.releaseAll()
+        rootBackend?.releaseAll()
+    }
+
+    // ---------- root-режим ----------
+
+    @Suppress("DEPRECATION")
+    private fun naturalSize(): Pair<Int, Int> {
+        val dm = DisplayMetrics()
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        wm.defaultDisplay.getRealMetrics(dm)
+        return minOf(dm.widthPixels, dm.heightPixels) to maxOf(dm.widthPixels, dm.heightPixels)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun rotation(): Int =
+        (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
+
+    private fun manageRoot(wanted: Boolean) {
+        if (wanted && !rootActive && !rootStarting) startRoot()
+        else if (!wanted && (rootActive || rootStarting)) stopRoot()
+    }
+
+    private fun startRoot() {
+        rootStarting = true
+        val gen = ++rootGen
+        Runtime.rootStatus.value = "Запуск root-режима…"
+        scope.launch {
+            val (w, h) = naturalSize()
+            val eng = RootEngine(this@KeymapService, scope, rootListener)
+            val ok = eng.start(w, h)
+            if (gen != rootGen) {          // за время запуска режим выключили
+                eng.stop()
+                return@launch
+            }
+            rootStarting = false
+            if (ok) {
+                releaseEverything()
+                rootEngine = eng
+                rootBackend = RootBackend(eng, scope, { naturalSize() }, { rotation() })
+                rootActive = true
+            } else {
+                store.update { it.copy(rootMode = false) }
+            }
+            recompute()
+        }
+    }
+
+    private fun stopRoot() {
+        rootGen++
+        releaseEverything()
+        rootActive = false
+        rootStarting = false
+        rootEngine?.stop()
+        rootEngine = null
+        rootBackend = null
+        recompute()
+    }
+
+    private fun toggleMapping() {
+        val on = !store.data.value.mappingEnabled
+        store.update { it.copy(mappingEnabled = on) }
+        Toast.makeText(this, if (on) "Kazan Keymapper: включён" else "Kazan Keymapper: выключен", Toast.LENGTH_SHORT).show()
+    }
+
+    private val rootListener = object : RootEngine.Listener {
+        override fun onKey(code: Int, down: Boolean) {
+            val name = LinuxKeys.name(code) ?: return
+            if (name == "F8") {
+                if (down) toggleMapping()
+                return
+            }
+            if (!live || name !in boundKeys) return
+            if (down) {
+                if (held.add(name)) press(name)
+            } else {
+                if (held.remove(name)) release(name)
+            }
+        }
+
+        override fun onRel(dx: Int, dy: Int) {
+            onMouseMove(dx.toFloat(), dy.toFloat())
+        }
+
+        override fun onWheel(v: Int) {
+            this@KeymapService.onWheel(v > 0)
+        }
+
+        override fun onStopped(reason: String) {
+            releaseEverything()
+            rootActive = false
+            rootEngine = null
+            rootBackend = null
+            store.update { it.copy(rootMode = false) }
+            recompute()
+        }
     }
 
     // ---------- клавиатура ----------
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (foreground == packageName) return false     // внутри нашего приложения ввод обрабатывает MainActivity
+        if (rootActive) return false                    // в root-режиме ввод идёт через помощника
 
         if (event.keyCode == KeyEvent.KEYCODE_F8) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                val on = !store.data.value.mappingEnabled
-                store.update { it.copy(mappingEnabled = on) }
-                Toast.makeText(this, if (on) "Kazan Keymapper: включён" else "Kazan Keymapper: выключен", Toast.LENGTH_SHORT).show()
-            }
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) toggleMapping()
             return true
         }
 

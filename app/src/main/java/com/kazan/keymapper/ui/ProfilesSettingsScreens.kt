@@ -171,6 +171,8 @@ fun SettingsScreen(vm: AppViewModel) {
     val connected by Runtime.serviceConnected.collectAsState()
     val fg by Runtime.foregroundPackage.collectAsState()
     val overlay by Runtime.overlayOn.collectAsState()
+    val rootStatus by Runtime.rootStatus.collectAsState()
+    val rootDevices by Runtime.rootDevices.collectAsState()
     val ctx = LocalContext.current
     var confirmReset by remember { mutableStateOf(false) }
 
@@ -196,6 +198,18 @@ fun SettingsScreen(vm: AppViewModel) {
                 "Автовыбор профиля", "Переключать профиль, когда открывается игра, к которой он привязан",
                 d.autoSelect
             ) { vm.setAutoSelect(it) }
+        }
+        KCard {
+            SectionTitle("ROOT-РЕЖИМ")
+            SwitchRow(
+                "Root-режим (экспериментально)",
+                "Клавиатура и мышь читаются напрямую из системы, касания идут через виртуальный сенсорный экран. " +
+                    "Окно-перехватчик не нужно, моргания нет. Нужен root.",
+                d.rootMode
+            ) { vm.setRootMode(it) }
+            if (!connected) Muted("Сначала включите службу специальных возможностей: она нужна, чтобы узнать, какая игра запущена.")
+            Muted(rootStatus)
+            if (rootDevices.isNotEmpty()) Muted("Найдены устройства: " + rootDevices.distinct().joinToString(", "))
         }
         KCard {
             SectionTitle("ОГРАНИЧЕНИЯ ANDROID")

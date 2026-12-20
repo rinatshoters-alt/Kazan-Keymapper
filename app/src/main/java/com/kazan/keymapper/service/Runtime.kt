@@ -9,4 +9,6 @@ object Runtime {
     val mappingLive = MutableStateFlow(false)
     val overlayOn = MutableStateFlow(false)
     val status = MutableStateFlow("Сервис не запущен")
+    val rootStatus = MutableStateFlow("Root-режим выключен")
+    val rootDevices = MutableStateFlow<List<String>>(emptyList())
 }

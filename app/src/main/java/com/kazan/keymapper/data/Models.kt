@@ -67,7 +67,8 @@ data class AppData(
     val profiles: List<Profile>,
     val activeId: String,
     val mappingEnabled: Boolean = true,
-    val autoSelect: Boolean = true
+    val autoSelect: Boolean = true,
+    val rootMode: Boolean = false
 ) {
     val active: Profile get() = profiles.firstOrNull { it.id == activeId } ?: profiles.first()
 }

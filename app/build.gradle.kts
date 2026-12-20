@@ -12,8 +12,9 @@ android {
         applicationId = "com.kazan.keymapper"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
+        ndk { abiFilters.add("arm64-v8a") }
     }
 
     buildTypes {
@@ -25,6 +26,11 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    packaging {
+        // root-помощник — исполняемый файл libkazanroot.so, его нужно извлечь на диск
+        jniLibs { useLegacyPackaging = true }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

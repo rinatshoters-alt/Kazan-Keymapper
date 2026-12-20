@@ -43,6 +43,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setMapping(on: Boolean) = store.update { it.copy(mappingEnabled = on) }
     fun setAutoSelect(on: Boolean) = store.update { it.copy(autoSelect = on) }
+    fun setRootMode(on: Boolean) = store.update { it.copy(rootMode = on) }
 
     fun resetAll() {
         store.update { Defaults.appData() }

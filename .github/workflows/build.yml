@@ -35,11 +35,26 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Build root helper (native, arm64)
+        run: |
+          NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | tail -1)}}"
+          echo "NDK: $NDK"
+          CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          "$CC" -O2 -pie -Wall -o app/src/main/jniLibs/arm64-v8a/libkazanroot.so native/kazanrootd.c
+          ls -l app/src/main/jniLibs/arm64-v8a/
+
       - name: Build debug APK
-        run: gradle assembleDebug --stacktrace 2>&1 | tee -a build.log
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle assembleDebug --stacktrace 2>&1 | tee -a build.log
 
       - name: Build release APK
-        run: gradle assembleRelease --stacktrace 2>&1 | tee -a build.log
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle assembleRelease --stacktrace 2>&1 | tee -a build.log
 
       - name: Show compile errors (short)
         if: failure()

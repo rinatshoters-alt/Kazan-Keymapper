@@ -48,6 +48,7 @@ object JsonCodec {
         .put("activeId", d.activeId)
         .put("mappingEnabled", d.mappingEnabled)
         .put("autoSelect", d.autoSelect)
+        .put("rootMode", d.rootMode)
         .put("profiles", JSONArray().also { a -> d.profiles.forEach { a.put(encode(it)) } })
         .toString()
 
@@ -109,7 +110,8 @@ object JsonCodec {
             profiles = profiles,
             activeId = if (profiles.any { it.id == active }) active else profiles.first().id,
             mappingEnabled = o.optBoolean("mappingEnabled", true),
-            autoSelect = o.optBoolean("autoSelect", true)
+            autoSelect = o.optBoolean("autoSelect", true),
+            rootMode = o.optBoolean("rootMode", false)
         )
     }
 }
